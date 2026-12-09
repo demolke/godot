@@ -1359,6 +1359,10 @@ void EditorNode::_plugin_over_self_own(EditorPlugin *p_plugin) {
 }
 
 void EditorNode::_resources_changed(const Vector<String> &p_resources) {
+	editor_import._resources_changed(p_resources);
+}
+
+void EditorImport::_resources_changed(const Vector<String> &p_resources) {
 	List<Ref<Resource>> changed;
 
 	int rc = p_resources.size();
@@ -1496,6 +1500,10 @@ void EditorNode::_fs_changed() {
 }
 
 void EditorNode::_resources_reimporting(const Vector<String> &p_resources) {
+	editor_import._resources_reimporting(p_resources);
+}
+
+void EditorImport::_resources_reimporting(const Vector<String> &p_resources) {
 	// This will copy all the modified properties of the nodes into 'scenes_modification_table'
 	// before they are actually reimported. It's important to do this before the reimportation
 	// because if a mesh is present in an inherited scene, the resource will be modified in
@@ -1525,7 +1533,11 @@ void EditorNode::_resources_reimporting(const Vector<String> &p_resources) {
 }
 
 void EditorNode::_resources_reimported(const Vector<String> &p_resources) {
-	int current_tab = scene_tabs->get_current_tab();
+	editor_import._resources_reimported(p_resources);
+}
+
+void EditorImport::_resources_reimported(const Vector<String> &p_resources) {
+	int current_tab = editor->scene_tabs->get_current_tab();
 
 	for (const String &res_path : resources_reimported) {
 		if (!ResourceCache::has(res_path)) {
@@ -1548,14 +1560,14 @@ void EditorNode::_resources_reimported(const Vector<String> &p_resources) {
 	// Only refresh the current scene tab if it's been reimported.
 	// Otherwise the scene tab will try to grab focus unnecessarily.
 	bool should_refresh_current_scene_tab = false;
-	const String current_scene_tab = editor_data.get_scene_path(current_tab);
+	const String current_scene_tab = editor->editor_data.get_scene_path(current_tab);
 	HashSet<String> uninstanced_scenes;
 	for (const String &E : scenes_reimported) {
 		if (!should_refresh_current_scene_tab && E == current_scene_tab) {
 			should_refresh_current_scene_tab = true;
 		}
-		if (editor_data.get_edited_scene_from_path(E) != -1) {
-			reload_scene(E);
+		if (editor->editor_data.get_edited_scene_from_path(E) != -1) {
+			editor->reload_scene(E);
 		} else {
 			uninstanced_scenes.insert(E);
 		}
@@ -1595,7 +1607,7 @@ void EditorNode::_resources_reimported(const Vector<String> &p_resources) {
 	resources_reimported.clear();
 
 	if (should_refresh_current_scene_tab) {
-		_set_current_scene_nocheck(current_tab);
+		editor->_set_current_scene_nocheck(current_tab);
 	}
 }
 
@@ -5208,7 +5220,7 @@ Error EditorNode::open_scene(const String &p_scene, bool p_ignore_broken_deps, b
 	return OK;
 }
 
-HashMap<StringName, Variant> EditorNode::get_modified_properties_for_node(Node *p_node, bool p_node_references_only) {
+HashMap<StringName, Variant> EditorImport::get_modified_properties_for_node(Node *p_node, bool p_node_references_only) {
 	HashMap<StringName, Variant> modified_property_map;
 
 	List<PropertyInfo> pinfo;
@@ -5241,7 +5253,7 @@ HashMap<StringName, Variant> EditorNode::get_modified_properties_for_node(Node *
 	return modified_property_map;
 }
 
-HashMap<StringName, Variant> EditorNode::get_modified_properties_reference_to_nodes(Node *p_node, List<Node *> &p_nodes_referenced_by) {
+HashMap<StringName, Variant> EditorImport::get_modified_properties_reference_to_nodes(Node *p_node, List<Node *> &p_nodes_referenced_by) {
 	HashMap<StringName, Variant> modified_property_map;
 
 	List<PropertyInfo> pinfo;
@@ -5262,7 +5274,7 @@ HashMap<StringName, Variant> EditorNode::get_modified_properties_reference_to_no
 	return modified_property_map;
 }
 
-void EditorNode::update_node_from_node_modification_entry(Node *p_node, ModificationNodeEntry &p_node_modification) {
+void EditorImport::update_node_from_node_modification_entry(Node *p_node, ModificationNodeEntry &p_node_modification) {
 	if (p_node) {
 		// First, attempt to restore the script property since it may affect the get_property_list method.
 		Variant *script_property_table_entry = p_node_modification.property_table.getptr(CoreStringName(script));
@@ -5304,7 +5316,7 @@ void EditorNode::update_node_from_node_modification_entry(Node *p_node, Modifica
 
 		// Restore the connections to other nodes.
 		for (const ConnectionWithNodePath &E : p_node_modification.connections_to) {
-			Connection conn = E.connection;
+			Object::Connection conn = E.connection;
 
 			// Get the node the callable is targeting.
 			Node *target_node = Object::cast_to<Node>(conn.callable.get_object());
@@ -5327,8 +5339,8 @@ void EditorNode::update_node_from_node_modification_entry(Node *p_node, Modifica
 		}
 
 		// Restore the connections from other nodes.
-		for (const Connection &E : p_node_modification.connections_from) {
-			Connection conn = E;
+		for (const Object::Connection &E : p_node_modification.connections_from) {
+			Object::Connection conn = E;
 
 			bool valid = p_node->has_method(conn.callable.get_method()) || Ref<Script>(p_node->get_script()).is_null() || Ref<Script>(p_node->get_script())->has_method(conn.callable.get_method());
 			ERR_CONTINUE_MSG(!valid, vformat("Attempt to connect signal '%s.%s' to nonexistent method '%s.%s'.", conn.signal.get_object()->get_class(), conn.signal.get_name(), conn.callable.get_object()->get_class(), conn.callable.get_method()));
@@ -5348,7 +5360,7 @@ void EditorNode::update_node_from_node_modification_entry(Node *p_node, Modifica
 	}
 }
 
-bool EditorNode::is_additional_node_in_scene(Node *p_edited_scene, Node *p_reimported_root, Node *p_node) {
+bool EditorImport::is_additional_node_in_scene(Node *p_edited_scene, Node *p_reimported_root, Node *p_node) {
 	if (p_node == p_reimported_root) {
 		return false;
 	}
@@ -5387,7 +5399,7 @@ bool EditorNode::is_additional_node_in_scene(Node *p_edited_scene, Node *p_reimp
 	return true;
 }
 
-void EditorNode::get_scene_editor_data_for_node(Node *p_root, Node *p_node, HashMap<NodePath, SceneEditorDataEntry> &p_table) {
+void EditorImport::get_scene_editor_data_for_node(Node *p_root, Node *p_node, HashMap<NodePath, SceneEditorDataEntry> &p_table) {
 	SceneEditorDataEntry new_entry;
 	new_entry.is_display_folded = p_node->is_displayed_folded();
 
@@ -5402,7 +5414,7 @@ void EditorNode::get_scene_editor_data_for_node(Node *p_root, Node *p_node, Hash
 	}
 }
 
-void EditorNode::get_preload_scene_modification_table(
+void EditorImport::get_preload_scene_modification_table(
 		Node *p_edited_scene,
 		Node *p_reimported_root,
 		Node *p_node, InstanceModificationsEntry &p_instance_modifications) {
@@ -5441,11 +5453,11 @@ void EditorNode::get_preload_scene_modification_table(
 		HashMap<StringName, Variant> modified_properties = get_modified_properties_for_node(p_node, false);
 
 		// Find all valid connections to other nodes.
-		List<Connection> connections_to;
+		List<Object::Connection> connections_to;
 		p_node->get_all_signal_connections(&connections_to);
 
 		List<ConnectionWithNodePath> valid_connections_to;
-		for (const Connection &c : connections_to) {
+		for (const Object::Connection &c : connections_to) {
 			Node *connection_target_node = Object::cast_to<Node>(c.callable.get_object());
 			if (connection_target_node) {
 				// TODO: add support for reinstating custom callables
@@ -5459,11 +5471,11 @@ void EditorNode::get_preload_scene_modification_table(
 		}
 
 		// Find all valid connections from other nodes.
-		List<Connection> connections_from;
+		List<Object::Connection> connections_from;
 		p_node->get_signals_connected_to_this(&connections_from);
 
-		List<Connection> valid_connections_from;
-		for (const Connection &c : connections_from) {
+		List<Object::Connection> valid_connections_from;
+		for (const Object::Connection &c : connections_from) {
 			Node *source_node = Object::cast_to<Node>(c.signal.get_object());
 
 			Node *valid_source_owner = nullptr;
@@ -5505,7 +5517,7 @@ void EditorNode::get_preload_scene_modification_table(
 	}
 }
 
-void EditorNode::get_preload_modifications_reference_to_nodes(
+void EditorImport::get_preload_modifications_reference_to_nodes(
 		Node *p_root,
 		Node *p_node,
 		HashSet<Node *> &p_excluded_nodes,
@@ -5527,7 +5539,7 @@ void EditorNode::get_preload_modifications_reference_to_nodes(
 	}
 }
 
-void EditorNode::get_children_nodes(Node *p_node, List<Node *> &p_nodes) {
+void EditorImport::get_children_nodes(Node *p_node, List<Node *> &p_nodes) {
 	for (int i = 0; i < p_node->get_child_count(); i++) {
 		Node *child = p_node->get_child(i);
 		p_nodes.push_back(child);
@@ -5535,13 +5547,13 @@ void EditorNode::get_children_nodes(Node *p_node, List<Node *> &p_nodes) {
 	}
 }
 
-void EditorNode::replace_history_reimported_nodes(Node *p_original_root_node, Node *p_new_root_node, Node *p_node) {
+void EditorImport::replace_history_reimported_nodes(Node *p_original_root_node, Node *p_new_root_node, Node *p_node) {
 	NodePath scene_path_to_node = p_original_root_node->get_path_to(p_node);
 	Node *new_node = p_new_root_node->get_node_or_null(scene_path_to_node);
 	if (new_node) {
-		editor_history.replace_object(p_node->get_instance_id(), new_node->get_instance_id());
+		editor->editor_history.replace_object(p_node->get_instance_id(), new_node->get_instance_id());
 	} else {
-		editor_history.replace_object(p_node->get_instance_id(), ObjectID());
+		editor->editor_history.replace_object(p_node->get_instance_id(), ObjectID());
 	}
 
 	for (int i = 0; i < p_node->get_child_count(); i++) {
@@ -7326,7 +7338,7 @@ void EditorNode::_file_access_close_error_notify_impl(const String &p_str) {
 // It will attempt to call a method named '_nodes_scene_reimported' on every node in the
 // tree so that editor scripts which create transient nodes will have the opportunity
 // to recreate them.
-void EditorNode::_notify_nodes_scene_reimported(Node *p_node, Array p_reimported_nodes) {
+void EditorImport::_notify_nodes_scene_reimported(Node *p_node, Array p_reimported_nodes) {
 	Skeleton3D *skel_3d = Object::cast_to<Skeleton3D>(p_node);
 	if (skel_3d) {
 		skel_3d->reset_bone_poses();
@@ -7382,7 +7394,7 @@ void EditorNode::reload_scene(const String &p_path) {
 	}
 }
 
-void EditorNode::find_all_instances_inheriting_path_in_node(Node *p_root, Node *p_node, const String &p_instance_path, HashSet<Node *> &p_instance_list) {
+void EditorImport::find_all_instances_inheriting_path_in_node(Node *p_root, Node *p_node, const String &p_instance_path, HashSet<Node *> &p_instance_list) {
 	bool valid_instance_found = false;
 
 	// Attempt to find all the instances matching path we're going to reload.
@@ -7421,30 +7433,30 @@ void EditorNode::find_all_instances_inheriting_path_in_node(Node *p_root, Node *
 	}
 }
 
-void EditorNode::preload_reimporting_with_path_in_edited_scenes(const List<String> &p_scenes) {
-	EditorProgress progress("preload_reimporting_scene", TTR("Preparing scenes for reload"), editor_data.get_edited_scene_count());
+void EditorImport::preload_reimporting_with_path_in_edited_scenes(const List<String> &p_scenes) {
+	EditorProgress progress("preload_reimporting_scene", TTR("Preparing scenes for reload"), editor->editor_data.get_edited_scene_count());
 
-	int original_edited_scene_idx = editor_data.get_edited_scene();
+	int original_edited_scene_idx = editor->editor_data.get_edited_scene();
 
 	// Walk through each opened scene to get a global list of all instances which match
 	// the current reimported scenes.
-	for (int current_scene_idx = 0; current_scene_idx < editor_data.get_edited_scene_count(); current_scene_idx++) {
-		progress.step(vformat(TTR("Analyzing scene %s"), editor_data.get_scene_title(current_scene_idx)), current_scene_idx);
+	for (int current_scene_idx = 0; current_scene_idx < editor->editor_data.get_edited_scene_count(); current_scene_idx++) {
+		progress.step(vformat(TTR("Analyzing scene %s"), editor->editor_data.get_scene_title(current_scene_idx)), current_scene_idx);
 
-		Node *edited_scene_root = editor_data.get_edited_scene_root(current_scene_idx);
+		Node *edited_scene_root = editor->editor_data.get_edited_scene_root(current_scene_idx);
 
 		if (edited_scene_root) {
 			SceneModificationsEntry scene_modifications;
 
 			for (const String &instance_path : p_scenes) {
-				if (editor_data.get_scene_path(current_scene_idx) == instance_path) {
+				if (editor->editor_data.get_scene_path(current_scene_idx) == instance_path) {
 					continue;
 				}
 
 				HashSet<Node *> instances_to_reimport;
 				find_all_instances_inheriting_path_in_node(edited_scene_root, edited_scene_root, instance_path, instances_to_reimport);
 				if (instances_to_reimport.size() > 0) {
-					editor_data.set_edited_scene(current_scene_idx);
+					editor->editor_data.set_edited_scene(current_scene_idx);
 
 					List<Node *> instance_list_with_children;
 					for (Node *original_node : instances_to_reimport) {
@@ -7472,16 +7484,16 @@ void EditorNode::preload_reimporting_with_path_in_edited_scenes(const List<Strin
 		}
 	}
 
-	editor_data.set_edited_scene(original_edited_scene_idx);
+	editor->editor_data.set_edited_scene(original_edited_scene_idx);
 
-	progress.step(TTR("Preparation done."), editor_data.get_edited_scene_count());
+	progress.step(TTR("Preparation done."), editor->editor_data.get_edited_scene_count());
 }
 
-void EditorNode::reload_instances_with_path_in_edited_scenes() {
+void EditorImport::reload_instances_with_path_in_edited_scenes() {
 	if (scenes_modification_table.is_empty()) {
 		return;
 	}
-	EditorProgress progress("reloading_scene", TTR("Scenes reloading"), editor_data.get_edited_scene_count());
+	EditorProgress progress("reloading_scene", TTR("Scenes reloading"), editor->editor_data.get_edited_scene_count());
 	progress.step(TTR("Reloading..."), 0, true);
 
 	Error err;
@@ -7503,41 +7515,41 @@ void EditorNode::reload_instances_with_path_in_edited_scenes() {
 	}
 
 	// Save the current scene state/selection in case of lost.
-	Dictionary editor_state = _get_main_scene_state();
-	editor_data.save_edited_scene_state(editor_selection, &editor_history, editor_state);
-	editor_selection->clear();
+	Dictionary editor_state = editor->_get_main_scene_state();
+	editor->editor_data.save_edited_scene_state(editor->editor_selection, &editor->editor_history, editor_state);
+	editor->editor_selection->clear();
 
-	int original_edited_scene_idx = editor_data.get_edited_scene();
+	int original_edited_scene_idx = editor->editor_data.get_edited_scene();
 
 	for (KeyValue<int, SceneModificationsEntry> &scene_modifications_elem : scenes_modification_table) {
 		// Set the current scene.
 		int current_scene_idx = scene_modifications_elem.key;
 		SceneModificationsEntry *scene_modifications = &scene_modifications_elem.value;
 
-		editor_data.set_edited_scene(current_scene_idx);
-		Node *current_edited_scene = editor_data.get_edited_scene_root(current_scene_idx);
+		editor->editor_data.set_edited_scene(current_scene_idx);
+		Node *current_edited_scene = editor->editor_data.get_edited_scene_root(current_scene_idx);
 
 		// Make sure the node is in the tree so that editor_selection can add node smoothly.
 		if (original_edited_scene_idx != current_scene_idx) {
 			// Prevent scene roots with the same name from being in the tree at the same time.
-			Node *original_edited_scene_root = editor_data.get_edited_scene_root(original_edited_scene_idx);
+			Node *original_edited_scene_root = editor->editor_data.get_edited_scene_root(original_edited_scene_idx);
 			if (original_edited_scene_root && original_edited_scene_root->get_name() == current_edited_scene->get_name()) {
-				scene_root->remove_child(original_edited_scene_root);
+				editor->scene_root->remove_child(original_edited_scene_root);
 			}
-			scene_root->add_child(current_edited_scene);
+			editor->scene_root->add_child(current_edited_scene);
 		}
 
 		// Restore the state so that the selection can be updated.
-		editor_state = editor_data.restore_edited_scene_state(editor_selection, &editor_history);
+		editor_state = editor->editor_data.restore_edited_scene_state(editor->editor_selection, &editor->editor_history);
 
-		int current_history_id = editor_data.get_current_edited_scene_history_id();
+		int current_history_id = editor->editor_data.get_current_edited_scene_history_id();
 		bool is_unsaved = EditorUndoRedoManager::get_singleton()->is_history_unsaved(current_history_id);
 
 		// Clear the history for this affected tab.
 		EditorUndoRedoManager::get_singleton()->clear_history(current_history_id, false);
 
 		// Update the version
-		editor_data.is_scene_changed(current_scene_idx);
+		editor->editor_data.is_scene_changed(current_scene_idx);
 
 		for (InstanceModificationsEntry instance_modifications : scene_modifications->instance_list) {
 			Node *original_node = instance_modifications.original_node;
@@ -7634,12 +7646,12 @@ void EditorNode::reload_instances_with_path_in_edited_scenes() {
 
 			// Disconnect all relevant connections, all connections from and persistent connections to.
 			for (const KeyValue<NodePath, ModificationNodeEntry> &modification_table_entry : instance_modifications.modifications) {
-				for (Connection conn : modification_table_entry.value.connections_from) {
+				for (Object::Connection conn : modification_table_entry.value.connections_from) {
 					conn.signal.get_object()->disconnect(conn.signal.get_name(), conn.callable);
 				}
 				for (ConnectionWithNodePath cwnp : modification_table_entry.value.connections_to) {
-					Connection conn = cwnp.connection;
-					if (conn.flags & CONNECT_PERSIST) {
+					Object::Connection conn = cwnp.connection;
+					if (conn.flags & Object::CONNECT_PERSIST) {
 						conn.signal.get_object()->disconnect(conn.signal.get_name(), conn.callable);
 					}
 				}
@@ -7647,10 +7659,10 @@ void EditorNode::reload_instances_with_path_in_edited_scenes() {
 
 			// Store all the paths for any selected nodes which are ancestors of the node we're replacing.
 			List<NodePath> selected_node_paths;
-			for (Node *selected_node : editor_selection->get_top_selected_node_list()) {
+			for (Node *selected_node : editor->editor_selection->get_top_selected_node_list()) {
 				if (selected_node == original_node || original_node->is_ancestor_of(selected_node)) {
 					selected_node_paths.push_back(original_node->get_path_to(selected_node));
-					editor_selection->remove_node(selected_node);
+					editor->editor_selection->remove_node(selected_node);
 				}
 			}
 
@@ -7717,15 +7729,15 @@ void EditorNode::reload_instances_with_path_in_edited_scenes() {
 				instantiated_node->set_scene_instance_state(nullptr);
 				instantiated_node->set_scene_file_path(original_node_file_path);
 				current_edited_scene = instantiated_node;
-				editor_data.set_edited_scene_root(current_edited_scene);
+				editor->editor_data.set_edited_scene_root(current_edited_scene);
 
 				if (original_edited_scene_idx == current_scene_idx) {
 					// How that the editor executes a redraw while destroying or progressing the EditorProgress,
 					// it crashes when the root scene has been replaced because the edited scene
 					// was freed and no longer in the scene tree.
 					SceneTreeDock::get_singleton()->set_edited_scene(current_edited_scene);
-					if (get_tree()) {
-						get_tree()->set_edited_scene_root(current_edited_scene);
+					if (editor->get_tree()) {
+						editor->get_tree()->set_edited_scene_root(current_edited_scene);
 					}
 				}
 			}
@@ -7787,10 +7799,10 @@ void EditorNode::reload_instances_with_path_in_edited_scenes() {
 				for (NodePath selected_node_path : selected_node_paths) {
 					Node *selected_node = instantiated_node->get_node_or_null(selected_node_path);
 					if (selected_node) {
-						editor_selection->add_node(selected_node);
+						editor->editor_selection->add_node(selected_node);
 					}
 				}
-				editor_selection->update();
+				editor->editor_selection->update();
 			}
 
 			// Attempt to restore the modified properties and signals for the instantitated node and all its owned children.
@@ -7819,37 +7831,37 @@ void EditorNode::reload_instances_with_path_in_edited_scenes() {
 		}
 
 		// Save the current handled scene state.
-		editor_data.save_edited_scene_state(editor_selection, &editor_history, editor_state);
-		editor_selection->clear();
+		editor->editor_data.save_edited_scene_state(editor->editor_selection, &editor->editor_history, editor_state);
+		editor->editor_selection->clear();
 
 		// Cleanup the history of the changes.
-		editor_history.cleanup_history();
+		editor->editor_history.cleanup_history();
 
 		if (original_edited_scene_idx != current_scene_idx) {
-			scene_root->remove_child(current_edited_scene);
+			editor->scene_root->remove_child(current_edited_scene);
 
 			// Ensure the current edited scene is re-added if removed earlier because it has the same name
 			// as the reimported scene. The editor could crash when reloading SceneTreeDock if the current
 			// edited scene is not in the scene tree.
-			Node *original_edited_scene_root = editor_data.get_edited_scene_root(original_edited_scene_idx);
+			Node *original_edited_scene_root = editor->editor_data.get_edited_scene_root(original_edited_scene_idx);
 			if (original_edited_scene_root && !original_edited_scene_root->get_parent()) {
-				scene_root->add_child(original_edited_scene_root);
+				editor->scene_root->add_child(original_edited_scene_root);
 			}
 		}
 	}
 
 	// For the whole editor, call the _notify_nodes_scene_reimported with a list of replaced nodes.
 	// To inform anything that depends on them that they should update as appropriate.
-	_notify_nodes_scene_reimported(this, replaced_nodes);
+	_notify_nodes_scene_reimported(editor, replaced_nodes);
 
-	editor_data.set_edited_scene(original_edited_scene_idx);
+	editor->editor_data.set_edited_scene(original_edited_scene_idx);
 
-	editor_data.restore_edited_scene_state(editor_selection, &editor_history);
+	editor->editor_data.restore_edited_scene_state(editor->editor_selection, &editor->editor_history);
 
-	progress.step(TTR("Reloading done."), editor_data.get_edited_scene_count());
+	progress.step(TTR("Reloading done."), editor->editor_data.get_edited_scene_count());
 }
 
-void EditorNode::_remove_all_not_owned_children(Node *p_node, Node *p_owner) {
+void EditorImport::_remove_all_not_owned_children(Node *p_node, Node *p_owner) {
 	Vector<Node *> nodes_to_remove;
 	if (p_node != p_owner && p_node->get_owner() != p_owner) {
 		nodes_to_remove.push_back(p_node);

@@ -122,6 +122,94 @@ struct EditorProgress {
 	~EditorProgress();
 };
 
+class EditorNode;
+
+class EditorImport {
+	EditorNode *editor = nullptr;
+
+	void _notify_nodes_scene_reimported(Node *p_node, Array p_reimported_nodes);
+	void _remove_all_not_owned_children(Node *p_node, Node *p_owner);
+
+public:
+	explicit EditorImport(EditorNode *p_editor) :
+			editor(p_editor) {}
+
+	void _resources_changed(const Vector<String> &p_resources);
+	void _resources_reimporting(const Vector<String> &p_resources);
+	void _resources_reimported(const Vector<String> &p_resources);
+
+	HashMap<StringName, Variant> get_modified_properties_for_node(Node *p_node, bool p_node_references_only);
+	HashMap<StringName, Variant> get_modified_properties_reference_to_nodes(Node *p_node, List<Node *> &p_nodes_referenced_by);
+
+	struct AdditiveNodeEntry {
+		Node *node = nullptr;
+		NodePath parent;
+		Node *owner = nullptr;
+		int index = 0;
+		// Used if the original parent node is lost
+		Transform2D transform_2d;
+		Transform3D transform_3d;
+	};
+
+	struct ConnectionWithNodePath {
+		Object::Connection connection;
+		NodePath node_path;
+	};
+
+	struct ModificationNodeEntry {
+		HashMap<StringName, Variant> property_table;
+		List<ConnectionWithNodePath> connections_to;
+		List<Object::Connection> connections_from;
+		List<Node::GroupInfo> groups;
+	};
+
+	struct InstanceModificationsEntry {
+		Node *original_node;
+		String instance_path;
+		List<Node *> instance_list;
+		HashMap<NodePath, ModificationNodeEntry> modifications;
+		List<AdditiveNodeEntry> addition_list;
+	};
+
+	struct SceneModificationsEntry {
+		List<InstanceModificationsEntry> instance_list;
+		HashMap<NodePath, ModificationNodeEntry> other_instances_modifications;
+	};
+
+	struct SceneEditorDataEntry {
+		bool is_editable = false;
+		bool is_display_folded = false;
+	};
+
+	HashMap<int, SceneModificationsEntry> scenes_modification_table;
+	List<String> scenes_reimported;
+	List<String> resources_reimported;
+
+	void update_node_from_node_modification_entry(Node *p_node, ModificationNodeEntry &p_node_modification);
+
+	void get_scene_editor_data_for_node(Node *p_root, Node *p_node, HashMap<NodePath, SceneEditorDataEntry> &p_table);
+
+	void get_preload_scene_modification_table(
+			Node *p_edited_scene,
+			Node *p_reimported_root,
+			Node *p_node, InstanceModificationsEntry &p_instance_modifications);
+
+	void get_preload_modifications_reference_to_nodes(
+			Node *p_root,
+			Node *p_node,
+			HashSet<Node *> &p_excluded_nodes,
+			List<Node *> &p_instance_list_with_children,
+			HashMap<NodePath, ModificationNodeEntry> &p_modification_table);
+	void get_children_nodes(Node *p_node, List<Node *> &p_nodes);
+	bool is_additional_node_in_scene(Node *p_edited_scene, Node *p_reimported_root, Node *p_node);
+
+	void replace_history_reimported_nodes(Node *p_original_root_node, Node *p_new_root_node, Node *p_node);
+
+	void find_all_instances_inheriting_path_in_node(Node *p_root, Node *p_node, const String &p_instance_path, HashSet<Node *> &p_instance_list);
+	void preload_reimporting_with_path_in_edited_scenes(const List<String> &p_scenes);
+	void reload_instances_with_path_in_edited_scenes();
+};
+
 class EditorNode : public Node {
 	GDCLASS(EditorNode, Node);
 
@@ -246,6 +334,7 @@ public:
 	};
 
 private:
+	friend class EditorImport;
 	friend class EditorSceneTabs;
 
 	enum {
@@ -268,6 +357,7 @@ private:
 	EditorData editor_data;
 	EditorFolding editor_folding;
 	EditorSelectionHistory editor_history;
+	EditorImport editor_import = EditorImport(this);
 
 	EditorCommandPalette *command_palette = nullptr;
 	EditorQuickOpenDialog *quick_open_dialog = nullptr;
@@ -722,10 +812,6 @@ private:
 
 	void _begin_first_scan();
 
-	void _notify_nodes_scene_reimported(Node *p_node, Array p_reimported_nodes);
-
-	void _remove_all_not_owned_children(Node *p_node, Node *p_owner);
-
 	void _progress_dialog_visibility_changed();
 	void _load_error_dialog_visibility_changed();
 
@@ -901,74 +987,7 @@ public:
 	Error load_resource(const String &p_resource, bool p_ignore_broken_deps = false);
 	Error load_scene_or_resource(const String &p_file, bool p_ignore_broken_deps = false, bool p_change_scene_tab_if_already_open = true);
 
-	HashMap<StringName, Variant> get_modified_properties_for_node(Node *p_node, bool p_node_references_only);
-	HashMap<StringName, Variant> get_modified_properties_reference_to_nodes(Node *p_node, List<Node *> &p_nodes_referenced_by);
-
 	void set_unfocused_low_processor_usage_mode_enabled(bool p_enabled);
-
-	struct AdditiveNodeEntry {
-		Node *node = nullptr;
-		NodePath parent;
-		Node *owner = nullptr;
-		int index = 0;
-		// Used if the original parent node is lost
-		Transform2D transform_2d;
-		Transform3D transform_3d;
-	};
-
-	struct ConnectionWithNodePath {
-		Connection connection;
-		NodePath node_path;
-	};
-
-	struct ModificationNodeEntry {
-		HashMap<StringName, Variant> property_table;
-		List<ConnectionWithNodePath> connections_to;
-		List<Connection> connections_from;
-		List<Node::GroupInfo> groups;
-	};
-
-	struct InstanceModificationsEntry {
-		Node *original_node;
-		String instance_path;
-		List<Node *> instance_list;
-		HashMap<NodePath, ModificationNodeEntry> modifications;
-		List<AdditiveNodeEntry> addition_list;
-	};
-
-	struct SceneModificationsEntry {
-		List<InstanceModificationsEntry> instance_list;
-		HashMap<NodePath, ModificationNodeEntry> other_instances_modifications;
-	};
-
-	struct SceneEditorDataEntry {
-		bool is_editable = false;
-		bool is_display_folded = false;
-	};
-
-	HashMap<int, SceneModificationsEntry> scenes_modification_table;
-	List<String> scenes_reimported;
-	List<String> resources_reimported;
-
-	void update_node_from_node_modification_entry(Node *p_node, ModificationNodeEntry &p_node_modification);
-
-	void get_scene_editor_data_for_node(Node *p_root, Node *p_node, HashMap<NodePath, SceneEditorDataEntry> &p_table);
-
-	void get_preload_scene_modification_table(
-			Node *p_edited_scene,
-			Node *p_reimported_root,
-			Node *p_node, InstanceModificationsEntry &p_instance_modifications);
-
-	void get_preload_modifications_reference_to_nodes(
-			Node *p_root,
-			Node *p_node,
-			HashSet<Node *> &p_excluded_nodes,
-			List<Node *> &p_instance_list_with_children,
-			HashMap<NodePath, ModificationNodeEntry> &p_modification_table);
-	void get_children_nodes(Node *p_node, List<Node *> &p_nodes);
-	bool is_additional_node_in_scene(Node *p_edited_scene, Node *p_reimported_root, Node *p_node);
-
-	void replace_history_reimported_nodes(Node *p_original_root_node, Node *p_new_root_node, Node *p_node);
 
 	bool is_scene_open(const String &p_path);
 	bool is_multi_window_enabled() const;
@@ -1025,10 +1044,6 @@ public:
 	void open_export_template_manager();
 
 	void reload_scene(const String &p_path);
-
-	void find_all_instances_inheriting_path_in_node(Node *p_root, Node *p_node, const String &p_instance_path, HashSet<Node *> &p_instance_list);
-	void preload_reimporting_with_path_in_edited_scenes(const List<String> &p_scenes);
-	void reload_instances_with_path_in_edited_scenes();
 
 	bool is_exiting() const { return exiting; }
 
